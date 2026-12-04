@@ -49,6 +49,14 @@ EOF
 set -a
 # shellcheck source=/dev/null
 . /etc/pgss-benchmark.env
+
+# With BACKSTOP_HOURS, shut down after that long whatever happens, so that a
+# hung run does not keep the instance up; with AUTO_SHUTDOWN=terminate, the
+# instance's shutdown behavior terminates it
+if [[ -n "${BACKSTOP_HOURS:-}" ]]; then
+  echo "backstop: shutting down in ${BACKSTOP_HOURS} hours"
+  shutdown -h "+$((BACKSTOP_HOURS * 60))"
+fi
 set +a
 
 dnf -y update

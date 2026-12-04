@@ -174,6 +174,7 @@ render_user_data() {
     write_env_var RESULT_ROOT "/home/ec2-user/pgss-benchmark/results/$run_id"
     write_env_var RESULT_S3_URI "$result_s3_uri"
     write_env_var AUTO_SHUTDOWN "$AUTO_SHUTDOWN"
+    write_env_var BACKSTOP_HOURS "${BACKSTOP_HOURS:-}"
     write_env_var SHUTDOWN_ON_FAILURE "$SHUTDOWN_ON_FAILURE"
     write_env_var PG_REMOTE "$PG_REMOTE"
     write_env_var PATCH_REMOTE "$PATCH_REMOTE"
