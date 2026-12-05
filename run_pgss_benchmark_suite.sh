@@ -434,8 +434,16 @@ start_samplers() {
                    when lower(query) like 'select abalance from pgbench_accounts%' then 'select_only'
                    else 'other'
                  end as bucket,
-                 calls
+                 calls,
+                 query
           from pg_stat_statements(true)
+        ),
+        -- Texts the view returns, for builds whose info view has no
+        -- qtext_count or qtext_total_len
+        texts as (
+          select count(*) filter (where query <> '') as n,
+                 coalesce(sum(octet_length(query)), 0) as len
+          from statements
         )
         select sample.ts,
                statements.bucket,
@@ -447,14 +455,19 @@ start_samplers() {
                coalesce((info.j->>'entry_dealloc')::bigint,
                         (info.j->>'dealloc')::bigint,
                         0),
+               -- No SQL source for the entry memory with query_text_memory;
+               -- monitor_kind.tsv has the entries allocated
                coalesce((info.j->>'entry_dsa_size')::bigint, 0),
-               coalesce((info.j->>'qtext_dsa_size')::bigint, 0),
-               coalesce((info.j->>'qtext_count')::bigint, 0),
-               coalesce((info.j->>'qtext_total_len')::bigint, 0)
+               coalesce((info.j->>'qtext_dsa_size')::bigint,
+                        (info.j->>'query_text_memory')::bigint,
+                        0),
+               coalesce((info.j->>'qtext_count')::bigint, texts.n),
+               coalesce((info.j->>'qtext_total_len')::bigint, texts.len)
         from statements
         cross join sample
         cross join info
-        group by sample.ts, statements.bucket, info.j
+        cross join texts
+        group by sample.ts, statements.bucket, info.j, texts.n, texts.len
         order by statements.bucket;"
       sleep "$PGSS_SAMPLE_SECONDS"
     done
@@ -749,17 +762,25 @@ capture_final_info() {
     with info as (
       select to_jsonb(i) as j
       from pg_stat_statements_info as i
+    ),
+    texts as (
+      select count(*) as entries,
+             count(*) filter (where query <> '') as n,
+             coalesce(sum(octet_length(query)), 0) as len
+      from pg_stat_statements(true)
     )
     select coalesce((j->>'entry_dealloc')::bigint,
                     (j->>'dealloc')::bigint,
                     0),
-           coalesce((j->>'entry_count')::bigint, 0),
+           coalesce((j->>'entry_count')::bigint, texts.entries),
            coalesce((j->>'entry_dsa_size')::bigint, 0),
-           coalesce((j->>'qtext_dsa_size')::bigint, 0),
-           coalesce((j->>'qtext_count')::bigint, 0),
-           coalesce((j->>'qtext_total_len')::bigint, 0),
+           coalesce((j->>'qtext_dsa_size')::bigint,
+                    (j->>'query_text_memory')::bigint,
+                    0),
+           coalesce((j->>'qtext_count')::bigint, texts.n),
+           coalesce((j->>'qtext_total_len')::bigint, texts.len),
            $qtext_size::bigint
-    from info;" >>"$outdir/final_info.tsv" 2>"$outdir/final_info.err" || true
+    from info cross join texts;" >>"$outdir/final_info.tsv" 2>"$outdir/final_info.err" || true
 }
 
 extract_qtext_file_summary() {
