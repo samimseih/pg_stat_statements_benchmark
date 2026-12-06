@@ -211,6 +211,17 @@ def instances(fleet):
     return rd.tsv(f'{fleet}/instances.tsv')
 
 
+def minmax_reset_secs(insts, archives):
+    """The interval of the min/max resets of a fleet's runs, from the reset
+    times its archives record, or None without resets."""
+    gaps = []
+    for i in insts:
+        for f in glob.glob(f"{archives}/{i['run_id']}/{i['run_id']}/*/*/c*/minmax_resets.txt"):
+            ts = [int(x) for x in open(f).read().split() if x.isdigit()]
+            gaps += [b - a for a, b in zip(ts, ts[1:])]
+    return statistics.median(gaps) if gaps else None
+
+
 def fleet_section(fleet, labels, archives):
     pts = rd.fleet(fleet, labels)
     insts = instances(fleet)
@@ -218,7 +229,9 @@ def fleet_section(fleet, labels, archives):
             if r.get('duration_s')}
     length = ', '.join(f'{int(float(s)) // 60} min' for s in sorted(secs, key=float))
     types = ', '.join(i['type'] for i in sorted(insts, key=lambda i: int(i['vcpus'])))
-    out = [f'## {types}, {length} per build', '', f'Fleet `{os.path.basename(fleet)}`.', '']
+    resets = minmax_reset_secs(insts, archives)
+    reset = f', min/max reset every {resets:.0f} s' if resets else ''
+    out = [f'## {types}, {length} per build{reset}', '', f'Fleet `{os.path.basename(fleet)}`.', '']
     vcpus = lambda m: int(re.search(r'\((\d+) vCPUs\)', m).group(1))
     cur = None
     for key in sorted(pts, key=lambda x: (vcpus(x[0]), x[1], x[2])):
