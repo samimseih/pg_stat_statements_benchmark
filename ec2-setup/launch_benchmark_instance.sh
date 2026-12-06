@@ -220,6 +220,7 @@ render_user_data() {
     write_env_var PROFILE_PGSS "${PROFILE_PGSS:-1}"
     write_env_var PROFILE_PERF "${PROFILE_PERF:-1}"
     write_env_var PROFILE_WORKLOAD "${PROFILE_WORKLOAD:-hotcold_4000_100m}"
+    write_env_var PROFILE_SCALE "${PROFILE_SCALE:-10}"
   } >"$env_file"
 
   user_data_template="${USER_DATA_TEMPLATE:-$SCRIPT_DIR/user_data_benchmark.sh}"

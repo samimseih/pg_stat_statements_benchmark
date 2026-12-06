@@ -138,6 +138,8 @@ PROFILE_SECONDS="${PROFILE_SECONDS:-150}"
 PROFILE_WARMUP_SECONDS="${PROFILE_WARMUP_SECONDS:-20}"
 PROFILE_RECORD_SECONDS="${PROFILE_RECORD_SECONDS:-90}"
 PROFILE_WORKLOAD="${PROFILE_WORKLOAD:-hotcold_4000_100m}"
+# PROFILE_SCALE: pgbench scale for select_only (default 10)
+PROFILE_SCALE="${PROFILE_SCALE:-10}"
 # PROFILE_INTERVAL_SECONDS: a perf window that often
 PROFILE_INTERVAL_SECONDS="${PROFILE_INTERVAL_SECONDS:-}"
 # PROFILE_FRAME_POINTERS=1: callers in perf
@@ -425,7 +427,7 @@ main() {
     [[ "${PROFILE_PGSS_DEFAULT:-1}" == 0 ]] && PROFILE_PGSS=0
     build_commit "$commit"
     if [[ "$PROFILE_WORKLOAD" == select_only ]]; then
-      "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -i -s 10 "$PGDATABASE" \
+      "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -i -s "$PROFILE_SCALE" "$PGDATABASE" \
         >"$RESULT_ROOT/select_init_$label.log" 2>&1
       "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M prepared -S \
         -c 32 -j 32 -T 30 "$PGDATABASE" >"$RESULT_ROOT/select_warmup_$label.log" 2>&1
@@ -461,6 +463,7 @@ runuser -l ec2-user -c "
     PROFILE_PGSS_DEFAULT='${PROFILE_PGSS:-1}' \
     PROFILE_PERF='${PROFILE_PERF:-1}' \
     PROFILE_WORKLOAD='${PROFILE_WORKLOAD:-hotcold_4000_100m}' \
+    PROFILE_SCALE='${PROFILE_SCALE:-10}' \
     PGSS_MAX='$PGSS_MAX' \
     MAX_CONNECTIONS='$MAX_CONNECTIONS' \
     '$WORK_ROOT/profile_pgss.sh'
