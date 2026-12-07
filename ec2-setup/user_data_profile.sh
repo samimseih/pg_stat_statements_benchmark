@@ -150,6 +150,8 @@ PROFILE_PGSS="${PROFILE_PGSS:-1}"
 PROFILE_PERF="${PROFILE_PERF:-1}"
 PGSS_MAX="${PGSS_MAX:-5000}"
 MAX_CONNECTIONS="${MAX_CONNECTIONS:-300}"
+# shared_buffers of the cluster, the initdb default when empty
+SHARED_BUFFERS="${SHARED_BUFFERS:-}"
 
 PGHOME="$PREFIX/pghome/dev"
 PGDATA="$PREFIX/pgdata/dev"
@@ -187,6 +189,9 @@ reset_pgss() {
 }
 
 configure_cluster() {
+  if [[ -n "$SHARED_BUFFERS" ]]; then
+    sql -q -c "ALTER SYSTEM SET shared_buffers = '$SHARED_BUFFERS';" >/dev/null
+  fi
   if [[ "$PROFILE_PGSS" == 0 ]]; then
     sql -c "ALTER SYSTEM SET max_connections = '$MAX_CONNECTIONS';"
     "$PGHOME/bin/pg_ctl" -D "$PGDATA" -m fast -w -l "$PGDATA/logfile" restart
@@ -466,5 +471,6 @@ runuser -l ec2-user -c "
     PROFILE_SCALE='${PROFILE_SCALE:-10}' \
     PGSS_MAX='$PGSS_MAX' \
     MAX_CONNECTIONS='$MAX_CONNECTIONS' \
+    SHARED_BUFFERS='${SHARED_BUFFERS:-}' \
     '$WORK_ROOT/profile_pgss.sh'
 "

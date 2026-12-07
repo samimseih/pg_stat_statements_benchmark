@@ -180,6 +180,7 @@ runuser -l ec2-user -c "
     PGSS_MAX='$PGSS_MAX' \
     PGSS_QUERY_TEXT_MEMORY='$PGSS_QUERY_TEXT_MEMORY' \
     MAX_CONNECTIONS='$MAX_CONNECTIONS' \
+    SHARED_BUFFERS='${SHARED_BUFFERS:-}' \
     RESULT_ROOT='$RESULT_ROOT' \
     ./run_pgss_benchmark_suite.sh
 "

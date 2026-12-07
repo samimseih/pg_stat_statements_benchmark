@@ -210,6 +210,7 @@ render_user_data() {
     write_env_var PGSS_MAX "$PGSS_MAX"
     write_env_var PGSS_QUERY_TEXT_MEMORY "$PGSS_QUERY_TEXT_MEMORY"
     write_env_var MAX_CONNECTIONS "$MAX_CONNECTIONS"
+    write_env_var SHARED_BUFFERS "${SHARED_BUFFERS:-}"
     write_env_var PROFILE_COMMITS "$PROFILE_COMMITS"
     write_env_var PROFILE_CLIENTS "$PROFILE_CLIENTS"
     write_env_var PROFILE_SECONDS "$PROFILE_SECONDS"

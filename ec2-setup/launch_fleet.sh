@@ -15,6 +15,7 @@
 #        [FLEET=<name>] [TYPES="c7i.8xlarge ..."] [CLIENTS="1 2 4 ..."]
 #        [SECS=180] [RUN100M=1] [RUN1500=1] [RUN50K=0] [RUNSEL=1] [TRICKLE=0]
 #        [MINMAX_RESET_SECS=<n>, reset min/max every n s during each run]
+#        [SHARED_BUFFERS=<size>, the initdb default when unset]
 #        launch_fleet.sh
 # Run it detached; it returns when every type is done.  The fleet name is
 # written to state/current_fleet, its instances (type, instance id, attempt,
@@ -40,7 +41,7 @@ common=(PATCH_COMMIT=$PATCH EXTRA_COMMITS="$EXTRA" BASE_COMMIT=$BASE
 	RUN_SELECT_ONLY=${RUNSEL:-1} RUN_TRICKLE_5000=${TRICKLE:-0}
 	RUN_ORDER=interleaved MAX_CONNECTIONS=600
 	AUTO_SHUTDOWN=terminate SHUTDOWN_ON_FAILURE=1
-	MINMAX_RESET_SECS=${MINMAX_RESET_SECS:-})
+	MINMAX_RESET_SECS=${MINMAX_RESET_SECS:-} SHARED_BUFFERS=${SHARED_BUFFERS:-})
 log() { echo "$(date -u +%FT%TZ) $*"; }
 
 # Does the route table have an active default route to the internet?

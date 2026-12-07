@@ -76,6 +76,8 @@ SELECT_WARMUP_SECONDS="${SELECT_WARMUP_SECONDS:-30}"
 PGSS_MAX="${PGSS_MAX:-5000}"
 PGSS_QUERY_TEXT_MEMORY="${PGSS_QUERY_TEXT_MEMORY:-}"
 MAX_CONNECTIONS="${MAX_CONNECTIONS:-300}"
+# shared_buffers of the cluster, the initdb default when empty
+SHARED_BUFFERS="${SHARED_BUFFERS:-}"
 
 RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
 RESULT_ROOT="${RESULT_ROOT:-$SCRIPT_DIR/results/$RUN_ID}"
@@ -218,6 +220,9 @@ ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements';
 ALTER SYSTEM SET pg_stat_statements.max = '$PGSS_MAX';
 ALTER SYSTEM SET max_connections = '$MAX_CONNECTIONS';
 SQL
+  if [[ -n "$SHARED_BUFFERS" ]]; then
+    sql -q -c "ALTER SYSTEM SET shared_buffers = '$SHARED_BUFFERS';" >/dev/null
+  fi
 
   "$PGHOME/bin/pg_ctl" -D "$PGDATA" -m fast -w -l "$PGDATA/logfile" restart
   if [[ -n "$PGSS_QUERY_TEXT_MEMORY" &&
@@ -291,7 +296,7 @@ archive_build_commit() {
 capture_commit_settings() {
   local short_commit="$1"
 
-  sql -c "select name, setting from pg_settings where name in ('shared_preload_libraries', 'pg_stat_statements.max', 'pg_stat_statements.query_text_memory', 'max_connections') order by 1;" \
+  sql -c "select name, setting from pg_settings where name in ('shared_preload_libraries', 'pg_stat_statements.max', 'pg_stat_statements.query_text_memory', 'max_connections', 'shared_buffers') order by 1;" \
     >"$RESULT_ROOT/$short_commit/settings.out"
 }
 
