@@ -309,6 +309,19 @@ reuse_instance() {
   [[ "$output" == Success* ]] || die "could not start the benchmark on $instance_id: $output"
 }
 
+# EC2 limits user data to 16384 bytes, so pass larger user data gzipped,
+# which cloud-init decompresses
+user_data_arg() {
+  local user_data="$1"
+
+  if (( $(wc -c <"$user_data") > 16000 )); then
+    gzip -9 -n -c "$user_data" >"$user_data.gz"
+    echo "fileb://$user_data.gz"
+  else
+    echo "file://$user_data"
+  fi
+}
+
 main() {
   local run_id ami_id vpc_id subnet_id security_group_id result_s3_uri user_data
   local instance_id network_json block_device_json
@@ -351,7 +364,7 @@ main() {
       --metadata-options HttpTokens=required,HttpEndpoint=enabled \
       --network-interfaces "$network_json" \
       --block-device-mappings "$block_device_json" \
-      --user-data "file://$user_data" \
+      --user-data "$(user_data_arg "$user_data")" \
       --tag-specifications \
         "ResourceType=instance,Tags=[{Key=Name,Value=pgss-benchmark},{Key=RunId,Value=$run_id},{Key=Project,Value=pg_stat_statements_benchmark}]" \
         "ResourceType=volume,Tags=[{Key=Name,Value=pgss-benchmark},{Key=RunId,Value=$run_id},{Key=Project,Value=pg_stat_statements_benchmark}]" \
