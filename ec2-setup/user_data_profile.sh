@@ -152,6 +152,11 @@ PGSS_MAX="${PGSS_MAX:-5000}"
 MAX_CONNECTIONS="${MAX_CONNECTIONS:-300}"
 # shared_buffers of the cluster, the initdb default when empty
 SHARED_BUFFERS="${SHARED_BUFFERS:-}"
+# SHARED_BUFFERS_LIST: run every point at each of these shared_buffers in
+# turn, restarting the cluster and reinitializing pgbench for each, with
+# results under sb<value>/
+SHARED_BUFFERS_LIST="${SHARED_BUFFERS_LIST:-}"
+SB_DIR=
 # MINMAX_RESET_SECS: reset min/max of all entries that often during each
 # point, as run_pgss_benchmark_suite.sh does
 MINMAX_RESET_SECS="${MINMAX_RESET_SECS:-}"
@@ -309,7 +314,7 @@ run_point() {
 
   short_commit="$(git -C "$PG_WORKTREE" rev-parse --short=12 HEAD)"
   threads="$(threads_for_clients "$clients")"
-  outdir="$RESULT_ROOT/$label-$short_commit/$PROFILE_WORKLOAD/c$clients"
+  outdir="$RESULT_ROOT/$label-$short_commit/$PROFILE_WORKLOAD${SB_DIR:+/$SB_DIR}/c$clients"
   mkdir -p "$outdir"
 
   {
@@ -342,6 +347,10 @@ run_point() {
   set +e
   if [[ "$PROFILE_WORKLOAD" == select_only ]]; then
     "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M prepared -S \
+      -P 2 -c "$clients" -j "$threads" -T "$PROFILE_SECONDS" "$PGDATABASE" \
+      >"$outdir/pgbench.log" 2>&1 &
+  elif [[ "$PROFILE_WORKLOAD" == tpcb ]]; then
+    "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M prepared \
       -P 2 -c "$clients" -j "$threads" -T "$PROFILE_SECONDS" "$PGDATABASE" \
       >"$outdir/pgbench.log" 2>&1 &
   else
@@ -426,9 +435,32 @@ run_point() {
   fi
 }
 
+capture_env() {
+  uname -a
+  cat /proc/cmdline
+  echo "cpuidle_driver=$(cat /sys/devices/system/cpu/cpuidle/current_driver 2>/dev/null)"
+  echo "cpuidle_governor=$(cat /sys/devices/system/cpu/cpuidle/current_governor_ro 2>/dev/null)"
+  grep -H . /sys/devices/system/cpu/cpu0/cpuidle/state*/name 2>/dev/null
+  echo "thp=$(cat /sys/kernel/mm/transparent_hugepage/enabled)"
+  sysctl kernel.sched_autogroup_enabled kernel.numa_balancing 2>/dev/null
+  lscpu
+  free -m
+}
+
+init_pgbench() {
+  local label="$1" tag="${2:+_$2}"
+
+  "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -i -s "$PROFILE_SCALE" "$PGDATABASE" \
+    >"$RESULT_ROOT/select_init_$label$tag.log" 2>&1
+  "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M prepared -S \
+    -c 32 -j 32 -T 30 "$PGDATABASE" >"$RESULT_ROOT/select_warmup_$label$tag.log" 2>&1
+}
+
 main() {
-  local -a commit_specs clients
-  local spec label commit clients_value
+  local -a commit_specs clients sb_list
+  local spec label commit clients_value sb
+
+  capture_env >"$RESULT_ROOT/env.txt" 2>&1 || true
 
   printf "label\tcommit\tclients\tstatus\ttps\tfailed\toutdir\n" >"$RESULT_ROOT/profile_summary.tsv"
 
@@ -445,17 +477,30 @@ main() {
     [[ "$label" == *-nopgss ]] && PROFILE_PGSS=0
     [[ "${PROFILE_PGSS_DEFAULT:-1}" == 0 ]] && PROFILE_PGSS=0
     build_commit "$commit"
-    if [[ "$PROFILE_WORKLOAD" == select_only ]]; then
-      "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -i -s "$PROFILE_SCALE" "$PGDATABASE" \
-        >"$RESULT_ROOT/select_init_$label.log" 2>&1
-      "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M prepared -S \
-        -c 32 -j 32 -T 30 "$PGDATABASE" >"$RESULT_ROOT/select_warmup_$label.log" 2>&1
+    if [[ -z "$SHARED_BUFFERS_LIST" ]]; then
+      if [[ "$PROFILE_WORKLOAD" == select_only || "$PROFILE_WORKLOAD" == tpcb ]]; then
+        init_pgbench "$label"
+      fi
+      for clients_value in "${clients[@]}"; do
+        echo "==> Profiling $label $commit clients=$clients_value"
+        run_point "$label" "$commit" "$clients_value"
+      done
+      continue
     fi
 
-    for clients_value in "${clients[@]}"; do
-      echo "==> Profiling $label $commit clients=$clients_value"
-      run_point "$label" "$commit" "$clients_value"
+    # shellcheck disable=SC2206
+    sb_list=($SHARED_BUFFERS_LIST)
+    for sb in "${sb_list[@]}"; do
+      SB_DIR="sb$sb"
+      sql -q -c "ALTER SYSTEM SET shared_buffers = '$sb';" >/dev/null
+      "$PGHOME/bin/pg_ctl" -D "$PGDATA" -m fast -w -l "$PGDATA/logfile" restart
+      init_pgbench "$label" "$SB_DIR"
+      for clients_value in "${clients[@]}"; do
+        echo "==> Profiling $label $commit $SB_DIR clients=$clients_value"
+        run_point "$label" "$commit" "$clients_value"
+      done
     done
+    SB_DIR=
   done
 }
 
@@ -486,6 +531,7 @@ runuser -l ec2-user -c "
     PGSS_MAX='$PGSS_MAX' \
     MAX_CONNECTIONS='$MAX_CONNECTIONS' \
     SHARED_BUFFERS='${SHARED_BUFFERS:-}' \
+    SHARED_BUFFERS_LIST='${SHARED_BUFFERS_LIST:-}' \
     MINMAX_RESET_SECS='${MINMAX_RESET_SECS:-}' \
     '$WORK_ROOT/profile_pgss.sh'
 "
