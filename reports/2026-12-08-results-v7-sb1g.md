@@ -8176,6 +8176,8 @@ Four points of this page have 0011 below 0.95x of upstream.  They were run again
 | rerun b | 1.23M | 968.9k | 953.1k | 0.79x | 0.78x |
 | rerun c | 1.21M | 917.3k | 927.9k | 0.76x | 0.76x |
 
+This point is the same for core without pg_stat_statements, see [c7i.8xlarge select_only at 64 clients, against core without pg_stat_statements](#c7i8xlarge-select_only-at-64-clients-against-core-without-pg_stat_statements).
+
 ### c7i.8xlarge · select_only, 128 clients
 
 | run | upstream | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream |
@@ -8208,3 +8210,65 @@ Four points of this page have 0011 below 0.95x of upstream.  They were run again
 | published | 468.1k | 476.8k | 462.8k | 1.02x | 0.99x |
 | rerun a | 458.8k | 459.0k | 461.7k | 1.00x | 1.01x |
 | rerun b | 457.7k | 468.3k | 467.8k | 1.02x | 1.02x |
+
+## c7i.8xlarge select_only at 64 clients, against core without pg_stat_statements
+
+The reruns above show 0010 and 0011 at about 0.77x of upstream at this
+point on every instance, while 32 clients is even and 128 clients favors
+the patches.  To tell a cost of the patches from an effect of upstream
+pg_stat_statements itself, core without pg_stat_statements, upstream, 0010
+and 0011 were run back to back on one instance, select_only at scale 100,
+64 clients, 5 min per build, min/max reset every 5 s, on two instances with
+`shared_buffers` = 1GB as on this page and two with 4GB, where the data fits
+in shared buffers.
+
+| shared_buffers | instance | no pgss | upstream | 0010 | 0011 |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| 1GB | a | 880k (0.75x) | 1.17M | 892k (0.76x) | 915k (0.78x) |
+| 1GB | b | 928k (0.81x) | 1.15M | 885k (0.77x) | 890k (0.77x) |
+| 4GB | a | 1.29M (1.05x) | 1.23M | 1.24M (1.01x) | 1.25M (1.01x) |
+| 4GB | b | 1.26M (1.02x) | 1.23M | 1.23M (1.00x) | 1.22M (0.99x) |
+
+TPS, and in parentheses the speedup over upstream on the same instance.
+
+| shared_buffers | build | BufferMapping waits | SpinDelay waits | interrupts/s | sys | idle |
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| 1GB | no pgss | 4.0–7.9% | 0.4–0.9% | 181k–214k | 48–50% | 6.5–7.3% |
+| 1GB | upstream | 1.8–2.3% | 3.4–3.7% | 21k–29k | 40% | 0.4–0.6% |
+| 1GB | 0010 | 4.3–6.4% | 0.3–0.4% | 209k–218k | 49% | 7.5–7.7% |
+| 1GB | 0011 | 5.2–5.5% | 0.6–1.2% | 201k–213k | 48–49% | 7.3–7.5% |
+| 4GB | all | 0.0% | 0.0–0.7% | 10k | 40–41% | 0.0% |
+
+Waits as a share of active backend samples, sys and idle as a share of CPU
+time, over both instances.
+
+With 1GB, core without pg_stat_statements is as far below upstream as 0010
+and 0011, with the same waits, more on `BufferMapping` and almost none on
+`SpinDelay`.  The select_only data, about 1.5GB, does not fit in 1GB, so
+buffers are replaced under `BufferMapping`.  In upstream, the spinlock of the
+pg_stat_statements entry, taken by every execution of the few statements of
+the workload, slows the backends enough to avoid a convoy on
+`BufferMapping`, whose waiters sleep, so more CPU is idle and more
+interrupts wake them.  With 4GB, the data fits, `BufferMapping` is not
+contended, and the four builds are within 5% of each other.
+
+Three results show that the point is an effect of upstream
+pg_stat_statements on this workload, not a cost of the patches.
+
+1. Core without pg_stat_statements runs none of the code of the patches, and
+   none of pg_stat_statements, yet it is 0.75x to 0.81x of upstream, as low
+   as 0010 and 0011.  Upstream is faster than core without the extension,
+   so upstream is the outlier, not the patches.
+2. Core without pg_stat_statements, 0010 and 0011 have the same waits and
+   the same CPU use, more `BufferMapping` waits, about 200k interrupts/s,
+   48 to 50% sys and 7% idle, against 2% `BufferMapping`, 3.5% `SpinDelay`,
+   25k interrupts/s and under 1% idle for upstream.  What sets the three apart
+   from upstream is the missing `SpinDelay`, the spinning on the entry of
+   upstream pg_stat_statements, not anything the patches add.
+3. With 4GB, nothing contends, and 0010 and 0011 are within 1% of upstream,
+   0.99x to 1.01x, so the patches cost nothing measurable per execution of
+   this workload once the convoy is gone.
+
+The runs are `pgss-v7c64-sb1gb-a`, `-sb1gb-b`, `-sb4gb-a` and `-sb4gb-b`
+(`-20261208T1521Z-a1`), with wait samples, vmstat and a perf profile of each
+build in their archives.
