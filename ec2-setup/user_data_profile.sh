@@ -152,6 +152,9 @@ PGSS_MAX="${PGSS_MAX:-5000}"
 MAX_CONNECTIONS="${MAX_CONNECTIONS:-300}"
 # shared_buffers of the cluster, the initdb default when empty
 SHARED_BUFFERS="${SHARED_BUFFERS:-}"
+# MINMAX_RESET_SECS: reset min/max of all entries that often during each
+# point, as run_pgss_benchmark_suite.sh does
+MINMAX_RESET_SECS="${MINMAX_RESET_SECS:-}"
 
 PGHOME="$PREFIX/pghome/dev"
 PGDATA="$PREFIX/pgdata/dev"
@@ -323,6 +326,17 @@ run_point() {
 
   reset_pgss
   start_wait_sampler "$outdir"
+  minmax_pid=
+  if [[ "$PROFILE_PGSS" != 0 && -n "$MINMAX_RESET_SECS" ]]; then
+    (
+      while sleep "$MINMAX_RESET_SECS"; do
+        PGOPTIONS='-c pg_stat_statements.track=none' \
+          sql_at -c "select pg_stat_statements_reset(0, 0, 0, true)" >/dev/null 2>&1 || true
+        date +%s
+      done
+    ) >"$outdir/minmax_resets.txt" 2>/dev/null &
+    minmax_pid="$!"
+  fi
   log_start="$(wc -l <"$PGDATA/logfile" 2>/dev/null || echo 0)"
 
   set +e
@@ -390,7 +404,7 @@ run_point() {
 
   wait "$pgbench_pid"
   status="$?"
-  kill "$vmstat_pid" "$numastat_pid" 2>/dev/null
+  kill "$vmstat_pid" "$numastat_pid" ${minmax_pid:+"$minmax_pid"} 2>/dev/null
   set -e
 
   stop_wait_sampler
@@ -472,5 +486,6 @@ runuser -l ec2-user -c "
     PGSS_MAX='$PGSS_MAX' \
     MAX_CONNECTIONS='$MAX_CONNECTIONS' \
     SHARED_BUFFERS='${SHARED_BUFFERS:-}' \
+    MINMAX_RESET_SECS='${MINMAX_RESET_SECS:-}' \
     '$WORK_ROOT/profile_pgss.sh'
 "
