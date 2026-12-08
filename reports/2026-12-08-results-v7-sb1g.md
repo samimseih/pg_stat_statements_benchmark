@@ -22,6 +22,8 @@ shared buffers, so nearly every read replaces a buffer.  At 1GB, most of
 it fits.  All runs use the same base.  All builds are release builds,
 `pg_stat_statements.max` is 5000.
 
+The four points below 0.95x of upstream were run again on other instances, see [Reruns of the points below 0.95x](#reruns-of-the-points-below-095x) at the end.
+
 ## How to read the tables
 
 Each point has two tables, one row per build; no pgss is upstream run without
@@ -8134,3 +8136,75 @@ Entries of the view by how long ago they were created (40 # = 5000):
 | 0011 | −26% |
 | no pgss |  |
 
+## Reruns of the points below 0.95x
+
+Four points of this page have 0011 below 0.95x of upstream.  They were run again on separate instances of the same type, with the same builds and settings, `shared_buffers` = 1GB and min/max reset every 5 s, along with the client counts next to them.  Each row is one instance; the first is the run published above.  A difference between instances of the same type larger than the one between builds means the point is within the variance of the instances.
+
+### c7i.large · hotcold_4000_1500, 256 clients (point below 0.95x)
+
+| run | upstream | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| published | 36.1k | 33.2k | 32.6k | 0.92x | 0.90x |
+| rerun a | 43.6k | 43.0k | 44.3k | 0.99x | 1.02x |
+| rerun b | 35.4k | 35.3k | 34.7k | 1.00x | 0.98x |
+| rerun c | 40.8k | 39.2k | 38.9k | 0.96x | 0.95x |
+
+### c7i.large · hotcold_4000_1500, 512 clients (point below 0.95x)
+
+| run | upstream | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| published | 25.9k | 25.6k | 23.9k | 0.99x | 0.92x |
+| rerun a | 33.9k | 33.9k | 32.7k | 1.00x | 0.97x |
+| rerun b | 27.9k | 28.4k | 26.0k | 1.02x | 0.93x |
+| rerun c | 34.5k | 32.6k | 29.9k | 0.95x | 0.87x |
+
+### c7i.8xlarge · select_only, 32 clients
+
+| run | upstream | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| published | 1.25M | 1.26M | 1.27M | 1.01x | 1.02x |
+| rerun a | 1.28M | 1.26M | 1.27M | 0.99x | 0.99x |
+| rerun b | 1.37M | 1.38M | 1.39M | 1.01x | 1.02x |
+| rerun c | 1.36M | 1.38M | 1.38M | 1.02x | 1.02x |
+
+### c7i.8xlarge · select_only, 64 clients (point below 0.95x)
+
+| run | upstream | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| published | 1.11M | 853.5k | 852.5k | 0.77x | 0.77x |
+| rerun a | 1.14M | 872.5k | 872.7k | 0.76x | 0.76x |
+| rerun b | 1.23M | 968.9k | 953.1k | 0.79x | 0.78x |
+| rerun c | 1.21M | 917.3k | 927.9k | 0.76x | 0.76x |
+
+### c7i.8xlarge · select_only, 128 clients
+
+| run | upstream | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| published | 894.4k | 1.07M | 1.06M | 1.20x | 1.18x |
+| rerun a | 878.1k | 916.8k | 911.4k | 1.04x | 1.04x |
+| rerun b | 984.0k | 1.03M | 1.03M | 1.05x | 1.04x |
+| rerun c | 945.3k | 1.02M | 1.06M | 1.08x | 1.12x |
+
+### c7i.48xlarge · select_only, 4 clients
+
+| run | upstream | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| published | 107.1k | 113.7k | 102.2k | 1.06x | 0.95x |
+| rerun a | 112.3k | 115.8k | 107.4k | 1.03x | 0.96x |
+| rerun b | 113.3k | 103.4k | 115.5k | 0.91x | 1.02x |
+
+### c7i.48xlarge · select_only, 8 clients (point below 0.95x)
+
+| run | upstream | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| published | 231.8k | 211.5k | 210.1k | 0.91x | 0.91x |
+| rerun a | 223.1k | 218.4k | 231.2k | 0.98x | 1.04x |
+| rerun b | 221.0k | 222.3k | 219.4k | 1.01x | 0.99x |
+
+### c7i.48xlarge · select_only, 16 clients
+
+| run | upstream | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| published | 468.1k | 476.8k | 462.8k | 1.02x | 0.99x |
+| rerun a | 458.8k | 459.0k | 461.7k | 1.00x | 1.01x |
+| rerun b | 457.7k | 468.3k | 467.8k | 1.02x | 1.02x |
