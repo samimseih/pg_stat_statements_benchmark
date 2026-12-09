@@ -151,8 +151,10 @@ PROFILE_PERF="${PROFILE_PERF:-1}"
 # PROFILE_CALLERS: comma-separated symbols to report callers of
 PROFILE_CALLERS="${PROFILE_CALLERS:-}"
 # PROFILE_PIN=1: run the server on the first half of the physical cores and
-# pgbench on the other half, each with both hyperthreads of its cores
+# pgbench on the other half, each with both hyperthreads of its cores;
+# PROFILE_SERVER_CORES=N gives the server the first N cores instead
 PROFILE_PIN="${PROFILE_PIN:-}"
+PROFILE_SERVER_CORES="${PROFILE_SERVER_CORES:-}"
 PGSS_MAX="${PGSS_MAX:-5000}"
 MAX_CONNECTIONS="${MAX_CONNECTIONS:-300}"
 # shared_buffers of the cluster, the initdb default when empty
@@ -184,6 +186,7 @@ SERVER_CPUS=
 CLIENT_CPUS=
 if [[ "$PROFILE_PIN" == 1 ]]; then
   half=$(( $(lscpu -p=CORE | grep -v '^#' | sort -un | wc -l) / 2 ))
+  half="${PROFILE_SERVER_CORES:-$half}"
   SERVER_CPUS=$(lscpu -p=CPU,CORE | grep -v '^#' | awk -F, -v h="$half" '$2 < h {print $1}' | paste -sd,)
   CLIENT_CPUS=$(lscpu -p=CPU,CORE | grep -v '^#' | awk -F, -v h="$half" '$2 >= h {print $1}' | paste -sd,)
   SERVER_RUN=(taskset -c "$SERVER_CPUS")
@@ -569,6 +572,7 @@ runuser -l ec2-user -c "
     PROFILE_PERF='${PROFILE_PERF:-1}' \
     PROFILE_CALLERS='${PROFILE_CALLERS:-}' \
     PROFILE_PIN='${PROFILE_PIN:-}' \
+    PROFILE_SERVER_CORES='${PROFILE_SERVER_CORES:-}' \
     PROFILE_WORKLOAD='${PROFILE_WORKLOAD:-hotcold_4000_100m}' \
     PROFILE_SCALE='${PROFILE_SCALE:-10}' \
     PGSS_MAX='$PGSS_MAX' \

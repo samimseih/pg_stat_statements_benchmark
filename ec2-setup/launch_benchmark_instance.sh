@@ -223,6 +223,7 @@ render_user_data() {
     write_env_var PROFILE_PERF "${PROFILE_PERF:-1}"
     write_env_var PROFILE_CALLERS "${PROFILE_CALLERS:-}"
     write_env_var PROFILE_PIN "${PROFILE_PIN:-}"
+    write_env_var PROFILE_SERVER_CORES "${PROFILE_SERVER_CORES:-}"
     write_env_var PROFILE_WORKLOAD "${PROFILE_WORKLOAD:-hotcold_4000_100m}"
     write_env_var PROFILE_SCALE "${PROFILE_SCALE:-10}"
   } >"$env_file"
