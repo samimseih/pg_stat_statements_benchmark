@@ -221,6 +221,7 @@ render_user_data() {
     write_env_var PROFILE_FRAME_POINTERS "${PROFILE_FRAME_POINTERS:-}"
     write_env_var PROFILE_PGSS "${PROFILE_PGSS:-1}"
     write_env_var PROFILE_PERF "${PROFILE_PERF:-1}"
+    write_env_var PROFILE_CALLERS "${PROFILE_CALLERS:-}"
     write_env_var PROFILE_WORKLOAD "${PROFILE_WORKLOAD:-hotcold_4000_100m}"
     write_env_var PROFILE_SCALE "${PROFILE_SCALE:-10}"
   } >"$env_file"

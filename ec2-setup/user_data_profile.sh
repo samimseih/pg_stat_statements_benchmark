@@ -148,6 +148,8 @@ PROFILE_FRAME_POINTERS="${PROFILE_FRAME_POINTERS:-}"
 PROFILE_PGSS="${PROFILE_PGSS:-1}"
 # PROFILE_PERF=0: no perf
 PROFILE_PERF="${PROFILE_PERF:-1}"
+# PROFILE_CALLERS: comma-separated symbols to report callers of
+PROFILE_CALLERS="${PROFILE_CALLERS:-}"
 PGSS_MAX="${PGSS_MAX:-5000}"
 MAX_CONNECTIONS="${MAX_CONNECTIONS:-300}"
 # shared_buffers of the cluster, the initdb default when empty
@@ -409,6 +411,12 @@ run_point() {
       --sort comm,dso,symbol >"$outdir/perf_report_flat.txt" 2>"$outdir/perf_report_flat.err"
     perf report -i "$outdir/perf.data" --stdio --children \
       --sort comm,dso,symbol >"$outdir/perf_report_children.txt" 2>"$outdir/perf_report_children.err"
+    if [[ -n "$PROFILE_CALLERS" ]]; then
+      perf report -i "$outdir/perf.data" --stdio --no-children --sort symbol \
+        --symbols="$PROFILE_CALLERS" \
+        --call-graph=caller,0.5,callee,function,percent \
+        >"$outdir/perf_callers.txt" 2>"$outdir/perf_callers.err"
+    fi
   fi
 
   wait "$pgbench_pid"
@@ -526,6 +534,7 @@ runuser -l ec2-user -c "
     PROFILE_FRAME_POINTERS='${PROFILE_FRAME_POINTERS:-}' \
     PROFILE_PGSS_DEFAULT='${PROFILE_PGSS:-1}' \
     PROFILE_PERF='${PROFILE_PERF:-1}' \
+    PROFILE_CALLERS='${PROFILE_CALLERS:-}' \
     PROFILE_WORKLOAD='${PROFILE_WORKLOAD:-hotcold_4000_100m}' \
     PROFILE_SCALE='${PROFILE_SCALE:-10}' \
     PGSS_MAX='$PGSS_MAX' \
