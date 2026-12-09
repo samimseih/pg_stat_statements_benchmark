@@ -150,6 +150,9 @@ PROFILE_PGSS="${PROFILE_PGSS:-1}"
 PROFILE_PERF="${PROFILE_PERF:-1}"
 # PROFILE_CALLERS: comma-separated symbols to report callers of
 PROFILE_CALLERS="${PROFILE_CALLERS:-}"
+# PROFILE_PIN=1: run the server on the first half of the physical cores and
+# pgbench on the other half, each with both hyperthreads of its cores
+PROFILE_PIN="${PROFILE_PIN:-}"
 PGSS_MAX="${PGSS_MAX:-5000}"
 MAX_CONNECTIONS="${MAX_CONNECTIONS:-300}"
 # shared_buffers of the cluster, the initdb default when empty
@@ -174,6 +177,27 @@ PGDATABASE=postgres
 PSQL=("$PGHOME/bin/psql" -X -v ON_ERROR_STOP=1 -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE")
 PSQL_AT=("$PGHOME/bin/psql" -XAt -F $'\t' -v ON_ERROR_STOP=1 -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE")
 PGBENCH="$PGHOME/bin/pgbench"
+
+SERVER_RUN=()
+CLIENT_RUN=()
+SERVER_CPUS=
+CLIENT_CPUS=
+if [[ "$PROFILE_PIN" == 1 ]]; then
+  half=$(( $(lscpu -p=CORE | grep -v '^#' | sort -un | wc -l) / 2 ))
+  SERVER_CPUS=$(lscpu -p=CPU,CORE | grep -v '^#' | awk -F, -v h="$half" '$2 < h {print $1}' | paste -sd,)
+  CLIENT_CPUS=$(lscpu -p=CPU,CORE | grep -v '^#' | awk -F, -v h="$half" '$2 >= h {print $1}' | paste -sd,)
+  SERVER_RUN=(taskset -c "$SERVER_CPUS")
+  CLIENT_RUN=(taskset -c "$CLIENT_CPUS")
+fi
+
+# pg_ctl and pgbench, on their CPUs with PROFILE_PIN=1
+pg_ctl_() {
+  "${SERVER_RUN[@]}" "$PGHOME/bin/pg_ctl" "$@"
+}
+
+pgbench_() {
+  "${CLIENT_RUN[@]}" "$PGBENCH" "$@"
+}
 
 threads_for_clients() {
   local clients="$1"
@@ -204,7 +228,7 @@ configure_cluster() {
   fi
   if [[ "$PROFILE_PGSS" == 0 ]]; then
     sql -c "ALTER SYSTEM SET max_connections = '$MAX_CONNECTIONS';"
-    "$PGHOME/bin/pg_ctl" -D "$PGDATA" -m fast -w -l "$PGDATA/logfile" restart
+    pg_ctl_ -D "$PGDATA" -m fast -w -l "$PGDATA/logfile" restart
     return 0
   fi
   sql <<SQL
@@ -213,16 +237,16 @@ ALTER SYSTEM SET pg_stat_statements.max = '$PGSS_MAX';
 ALTER SYSTEM SET max_connections = '$MAX_CONNECTIONS';
 SQL
 
-  "$PGHOME/bin/pg_ctl" -D "$PGDATA" -m fast -w -l "$PGDATA/logfile" restart
+  pg_ctl_ -D "$PGDATA" -m fast -w -l "$PGDATA/logfile" restart
   sql -q -c "create extension if not exists pg_stat_statements;" >/dev/null
   reset_pgss
 }
 
 recreate_cluster() {
-  "$PGHOME/bin/pg_ctl" -D "$PGDATA" -m fast -w stop >/dev/null 2>&1 || true
+  pg_ctl_ -D "$PGDATA" -m fast -w stop >/dev/null 2>&1 || true
   rm -rf -- "$PGDATA"
   "$PGHOME/bin/initdb" -D "$PGDATA" -U "$PGUSER" --data-checksums
-  "$PGHOME/bin/pg_ctl" -D "$PGDATA" -l "$PGDATA/logfile" -w start
+  pg_ctl_ -D "$PGDATA" -l "$PGDATA/logfile" -w start
 }
 
 build_commit() {
@@ -346,13 +370,14 @@ run_point() {
   fi
   log_start="$(wc -l <"$PGDATA/logfile" 2>/dev/null || echo 0)"
 
+  grep '^cpu[0-9]' /proc/stat >"$outdir/stat.start"
   set +e
   if [[ "$PROFILE_WORKLOAD" == select_only ]]; then
-    "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M prepared -S \
+    pgbench_ -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M prepared -S \
       -P 2 -c "$clients" -j "$threads" -T "$PROFILE_SECONDS" "$PGDATABASE" \
       >"$outdir/pgbench.log" 2>&1 &
   elif [[ "$PROFILE_WORKLOAD" == tpcb ]]; then
-    "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M prepared \
+    pgbench_ -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M prepared \
       -P 2 -c "$clients" -j "$threads" -T "$PROFILE_SECONDS" "$PGDATABASE" \
       >"$outdir/pgbench.log" 2>&1 &
   else
@@ -361,7 +386,7 @@ run_point() {
       script="$outdir/select1.sql"
       echo "SELECT 1;" >"$script"
     fi
-    "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M simple \
+    pgbench_ -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M simple \
       -P 2 -f "$script" \
       -c "$clients" -j "$threads" -T "$PROFILE_SECONDS" "$PGDATABASE" \
       >"$outdir/pgbench.log" 2>&1 &
@@ -407,6 +432,15 @@ run_point() {
   else
     perf record -F 99 -g -a -o "$outdir/perf.data" -- sleep "$PROFILE_RECORD_SECONDS" \
       >"$outdir/perf_record.out" 2>"$outdir/perf_record.err"
+  fi
+
+  wait "$pgbench_pid"
+  status="$?"
+  grep '^cpu[0-9]' /proc/stat >"$outdir/stat.end"
+  kill "$vmstat_pid" "$numastat_pid" ${minmax_pid:+"$minmax_pid"} 2>/dev/null
+
+  # reports after the run, so that they do not take CPU from it
+  if [[ "$PROFILE_PERF" != 0 && -z "$PROFILE_INTERVAL_SECONDS" && -f "$outdir/perf.data" ]]; then
     perf report -i "$outdir/perf.data" --stdio --no-children \
       --sort comm,dso,symbol >"$outdir/perf_report_flat.txt" 2>"$outdir/perf_report_flat.err"
     perf report -i "$outdir/perf.data" --stdio --children \
@@ -418,10 +452,6 @@ run_point() {
         >"$outdir/perf_callers.txt" 2>"$outdir/perf_callers.err"
     fi
   fi
-
-  wait "$pgbench_pid"
-  status="$?"
-  kill "$vmstat_pid" "$numastat_pid" ${minmax_pid:+"$minmax_pid"} 2>/dev/null
   set -e
 
   stop_wait_sampler
@@ -452,15 +482,18 @@ capture_env() {
   echo "thp=$(cat /sys/kernel/mm/transparent_hugepage/enabled)"
   sysctl kernel.sched_autogroup_enabled kernel.numa_balancing 2>/dev/null
   lscpu
+  lscpu -e
   free -m
+  echo "server_cpus=$SERVER_CPUS"
+  echo "client_cpus=$CLIENT_CPUS"
 }
 
 init_pgbench() {
   local label="$1" tag="${2:+_$2}"
 
-  "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -i -s "$PROFILE_SCALE" "$PGDATABASE" \
+  pgbench_ -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -i -s "$PROFILE_SCALE" "$PGDATABASE" \
     >"$RESULT_ROOT/select_init_$label$tag.log" 2>&1
-  "$PGBENCH" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M prepared -S \
+  pgbench_ -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -n -M prepared -S \
     -c 32 -j 32 -T 30 "$PGDATABASE" >"$RESULT_ROOT/select_warmup_$label$tag.log" 2>&1
 }
 
@@ -501,7 +534,7 @@ main() {
     for sb in "${sb_list[@]}"; do
       SB_DIR="sb$sb"
       sql -q -c "ALTER SYSTEM SET shared_buffers = '$sb';" >/dev/null
-      "$PGHOME/bin/pg_ctl" -D "$PGDATA" -m fast -w -l "$PGDATA/logfile" restart
+      pg_ctl_ -D "$PGDATA" -m fast -w -l "$PGDATA/logfile" restart
       init_pgbench "$label" "$SB_DIR"
       for clients_value in "${clients[@]}"; do
         echo "==> Profiling $label $commit $SB_DIR clients=$clients_value"
@@ -535,6 +568,7 @@ runuser -l ec2-user -c "
     PROFILE_PGSS_DEFAULT='${PROFILE_PGSS:-1}' \
     PROFILE_PERF='${PROFILE_PERF:-1}' \
     PROFILE_CALLERS='${PROFILE_CALLERS:-}' \
+    PROFILE_PIN='${PROFILE_PIN:-}' \
     PROFILE_WORKLOAD='${PROFILE_WORKLOAD:-hotcold_4000_100m}' \
     PROFILE_SCALE='${PROFILE_SCALE:-10}' \
     PGSS_MAX='$PGSS_MAX' \
