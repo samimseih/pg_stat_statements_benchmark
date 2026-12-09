@@ -24,6 +24,8 @@ it fits.  All runs use the same base.  All builds are release builds,
 
 The four points below 0.95x of upstream were run again on other instances, see [Reruns of the points below 0.95x](#reruns-of-the-points-below-095x) at the end.
 
+The c7i.large and c7i.2xlarge points close to or below upstream were run again with pgbench on separate cores, so that it does not take CPU from the server, see [Small instances with pgbench on separate cores](#small-instances-with-pgbench-on-separate-cores) at the end.
+
 ## How to read the tables
 
 Each point has two tables, one row per build; no pgss is upstream run without
@@ -8272,3 +8274,44 @@ pg_stat_statements on this workload, not a cost of the patches.
 The runs are `pgss-v7c64-sb1gb-a`, `-sb1gb-b`, `-sb4gb-a` and `-sb4gb-b`
 (`-20261208T1521Z-a1`), with wait samples, vmstat and a perf profile of each
 build in their archives.
+
+## Small instances with pgbench on separate cores
+
+On c7i.large and c7i.2xlarge, pgbench runs on the same vCPUs as the server, and at many clients it takes a large share of them.  A build that is a little slower then also loses CPU to pgbench, so the points of these instances close to or below upstream were run again without that contention.  Each ran on a c7i.4xlarge with the server pinned with `taskset` to 1 core (2 vCPUs, as c7i.large) or 4 cores (8 vCPUs, as c7i.2xlarge), both hyperthreads of each, and pgbench pinned to the remaining cores.  pgbench still connects over loopback TCP, as before.  The builds and settings are the published ones, `shared_buffers` = 1GB, min/max reset every 5 s, 5 min per point, and upstream ran first and again last, to show the drift over the run.
+
+The ratios divide by the mean of the two upstream runs.  Server busy is the busy share of the server's vCPUs during the upstream point, from /proc/stat; it shows whether the server is saturated once pgbench is off its CPUs.
+
+### c7i.large (1 core, 2 vCPUs) · hotcold_4000_1500
+
+Server on vCPUs 0,8, pgbench on 1,2,3,4,5,6,7,9,10,11,12,13,14,15.
+
+| clients | published<br>0010<br>vs<br>upstream | published<br>0011<br>vs<br>upstream | upstream | upstream<br>again | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream | server<br>busy | pgbench<br>busy |
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| 16 | 0.94x | 0.96x | 65.8k | 67.3k | 65.3k | 69.3k | 0.98x | 1.04x | 98% | 4% |
+| 32 | 0.97x | 0.98x | 58.6k | 60.3k | 59.7k | 59.3k | 1.00x | 1.00x | 100% | 5% |
+| 64 | 0.96x | 0.98x | 57.6k | 57.8k | 57.2k | 57.0k | 0.99x | 0.99x | 100% | 5% |
+| 128 | 0.97x | 0.99x | 56.0k | 58.7k | 56.1k | 57.1k | 0.98x | 1.00x | 100% | 5% |
+| 256 | 0.92x | 0.90x | 49.5k | 57.7k | 55.8k | 56.4k | 1.04x | 1.05x | 100% | 5% |
+| 512 | 0.99x | 0.92x | 34.9k | 49.7k | 54.5k | 49.2k | 1.29x | 1.16x | 100% | 4% |
+
+### c7i.large (1 core, 2 vCPUs) · hotcold_4000_100m
+
+Server on vCPUs 0,8, pgbench on 1,2,3,4,5,6,7,9,10,11,12,13,14,15.
+
+| clients | published<br>0010<br>vs<br>upstream | published<br>0011<br>vs<br>upstream | upstream | upstream<br>again | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream | server<br>busy | pgbench<br>busy |
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| 16 | 0.95x | 0.98x | 63.6k | 61.0k | 59.5k | 62.2k | 0.96x | 1.00x | 98% | 4% |
+| 32 | 0.96x | 0.98x | 57.8k | 54.8k | 53.5k | 54.3k | 0.95x | 0.96x | 99% | 4% |
+| 64 | 0.97x | 0.99x | 55.3k | 52.9k | 51.4k | 52.4k | 0.95x | 0.97x | 99% | 5% |
+| 128 | 0.96x | 0.98x | 53.6k | 53.0k | 50.8k | 52.0k | 0.95x | 0.98x | 99% | 5% |
+| 256 | 0.97x | 0.97x | 48.7k | 52.7k | 48.7k | 50.8k | 0.96x | 1.00x | 100% | 5% |
+| 512 | 1.08x | 1.05x | 41.4k | 44.7k | 46.1k | 47.5k | 1.07x | 1.10x | 100% | 5% |
+
+### c7i.2xlarge (4 cores, 8 vCPUs) · hotcold_4000_100m
+
+Server on vCPUs 0,1,2,3,8,9,10,11, pgbench on 4,5,6,7,12,13,14,15.
+
+| clients | published<br>0010<br>vs<br>upstream | published<br>0011<br>vs<br>upstream | upstream | upstream<br>again | 0010 | 0011 | 0010<br>vs<br>upstream | 0011<br>vs<br>upstream | server<br>busy | pgbench<br>busy |
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| 1 | 0.97x | 0.97x | 31.4k | 31.2k | 31.1k | 32.0k | 0.99x | 1.02x | 8% | 3% |
+| 64 | 0.96x | 1.05x | 237.0k | 229.9k | 246.5k | 260.0k | 1.06x | 1.11x | 93% | 36% |
