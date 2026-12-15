@@ -8,8 +8,7 @@
 | no pgss | upstream, run without pg_stat_statements loaded |
 
 This page repeats every run of the [v7 results](2026-12-05-results-v7.md)
-on the v7 patches as posted, on master `0c9486b3236`, branch
-[pg_stat_statements_custom_kind_v7c](https://github.com/samimseih/postgres/tree/pg_stat_statements_custom_kind_v7c),
+on the [v7 patches as posted](https://www.postgresql.org/message-id/CAN12%2BYLaHgiYES3eYTVR%2BBsY5DJwpynPZJjCsu1pZfRpGf-vBQ%40mail.gmail.com), on master `0c9486b3236`,
 0010 `d16d070453f` with the query texts in a file, and 0011 `fd6919f4de8`
 with the query texts in shared memory.  `shared_buffers` is set to 1GB in
 every run, with and without pg_stat_statements, instead of the initdb
